@@ -127,7 +127,8 @@ return [
 			$services->getHttpRequestFactory(),
 			$services->getStatsFactory(),
 			$services->get( 'MediaModerationImageContentsLookup' ),
-			$services->getFormatterFactory()->getStatusFormatter( RequestContext::getMain() )
+			$services->getFormatterFactory()->getStatusFormatter( RequestContext::getMain() ),
+			LoggerFactory::getInstance( 'mediamoderation' ),
 		);
 	},
 	'MediaModerationImageContentsLookup' => static function (
