@@ -16,6 +16,7 @@ use MediaWiki\Json\FormatJson;
 use MediaWiki\Language\RawMessage;
 use MediaWiki\Status\StatusFormatter;
 use MediaWiki\WikiMap\WikiMap;
+use Psr\Log\LoggerInterface;
 use StatusValue;
 use Wikimedia\Stats\StatsFactory;
 
@@ -44,6 +45,7 @@ class MediaModerationPhotoDNAServiceProvider implements IMediaModerationPhotoDNA
 		private readonly StatsFactory $statsFactory,
 		private readonly MediaModerationImageContentsLookup $mediaModerationImageContentsLookup,
 		private readonly StatusFormatter $statusFormatter,
+		private readonly LoggerInterface $logger,
 	) {
 		$options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
 		$this->photoDNAUrl = $options->get( 'MediaModerationPhotoDNAUrl' );
@@ -79,6 +81,11 @@ class MediaModerationPhotoDNAServiceProvider implements IMediaModerationPhotoDNA
 				$errorMessage = $errorMessage['message'];
 			} else {
 				$errorMessage = 'Unable to get JSON in response from PhotoDNA';
+				$this->logUnparsableResponse(
+					'PhotoDNA returned HTTP {http_status} error with no JSON error message for {file}',
+					$file,
+					$request
+				);
 			}
 			$this->statsFactory->withComponent( 'MediaModeration' )
 				->getCounter( 'photo_dna_response_parse_error_total' )
@@ -99,6 +106,11 @@ class MediaModerationPhotoDNAServiceProvider implements IMediaModerationPhotoDNA
 				->getCounter( 'photo_dna_response_parse_error_total' )
 				->setLabel( 'wiki', $wiki )
 				->increment();
+			$this->logUnparsableResponse(
+				'PhotoDNA returned an invalid JSON body for {file}',
+				$file,
+				$request
+			);
 			return StatusValue::newFatal( new RawMessage(
 				'PhotoDNA returned an invalid JSON body for ' . $file->getName() . '. Parse error: ' .
 				$this->statusFormatter->getWikiText( $jsonParseStatus )
@@ -111,6 +123,25 @@ class MediaModerationPhotoDNAServiceProvider implements IMediaModerationPhotoDNA
 			->setLabel( 'status_code', strval( $response->getStatusCode() ) )
 			->increment();
 		return $this->createStatusFromResponse( $response );
+	}
+
+	/**
+	 * Log a PhotoDNA response which could not be parsed, including the response body
+	 * so that the cause of the parse failure can be investigated.
+	 */
+	private function logUnparsableResponse(
+		string $message,
+		File|ArchivedFile $file,
+		MWHttpRequest $request
+	): void {
+		$rawResponse = $request->getContent();
+		$this->logger->warning( $message, [
+			'file' => $file->getName(),
+			'http_status' => $request->getStatus(),
+			'response_content_type' => $request->getResponseHeader( 'content-type' ),
+			'response_length' => strlen( $rawResponse ),
+			'response_body' => substr( $rawResponse, 0, 2000 ),
+		] );
 	}
 
 	/**
